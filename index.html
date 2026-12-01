@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grand Stay Hotel – Hotel Management System</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--tx:#1b2333;--mu:#667085;--pr:#1d4ed8;--prt:#fff;--bd:#e3e6ee;--ok:#15803d;--er:#b91c1c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1320;--card:#181d2e;--tx:#e8ebf4;--mu:#9aa3b8;--pr:#6b8cff;--prt:#0f1320;--bd:#2a3150;--ok:#4ade80;--er:#f87171}}
+:root[data-theme="dark"]{--bg:#0f1320;--card:#181d2e;--tx:#e8ebf4;--mu:#9aa3b8;--pr:#6b8cff;--prt:#0f1320;--bd:#2a3150;--ok:#4ade80;--er:#f87171}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--bd);flex-wrap:wrap}
+nav{display:flex;gap:6px;padding:10px 16px;overflow-x:auto}
+nav button{background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+nav button.on{background:var(--pr);color:var(--prt);border-color:var(--pr)}
+main{padding:8px 16px 40px;max-width:980px;margin:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin:12px 0}
+.mu{color:var(--mu)}.err{color:var(--er)}.ok{color:var(--ok)}
+button{background:var(--pr);color:var(--prt);border:0;border-radius:8px;padding:9px 14px;font:inherit;cursor:pointer;white-space:nowrap}
+button.ghost{background:transparent;color:var(--tx);border:1px solid var(--bd)}
+button.sm{padding:5px 9px;font-size:13px;margin:2px}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+label{display:block;font-size:13px;color:var(--mu)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}.row>*{flex:1 1 140px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.grid .card{margin:0}
+.stat{text-align:center}.stat h2{margin:0;font-size:28px}.stat p{margin:0;color:var(--mu)}
+.badge{font-style:normal;font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--bd);color:var(--mu)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--bd);white-space:nowrap}
+th{color:var(--mu);font-weight:600}
+.auth{max-width:380px;margin:8vh auto;padding:0 16px}
+.auth h2{margin:0 0 4px}.auth input,.auth select{margin:6px 0}
+.auth button{width:100%;margin-top:8px}
+a{color:var(--pr);cursor:pointer}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.2s;max-width:90vw}
+#toast.show{opacity:1}
+.inv h3{margin-top:0}.inv td:last-child,.inv th:last-child{text-align:right}
+@media print{header,nav,button,#toast{display:none}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script>
+const KEY="grandstay_hms_v1";
+const TYPES={"Standard":2500,"Deluxe":4200,"Executive Suite":7800};
+const TABS={GUEST:["Search Rooms","My Bookings"],RECEPTIONIST:["Bookings","Rooms"],MANAGER:["Dashboard","Bookings","Rooms"],ADMIN:["Dashboard","Bookings","Rooms","Audit Logs"]};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const dstr=o=>{const x=new Date();x.setDate(x.getDate()+o);return x.toISOString().slice(0,10)};
+const today=()=>dstr(0);
+const code=b=>"BK-"+String(b.id).padStart(5,"0");
+const inr=n=>"Rs. "+Number(n).toLocaleString("en-IN");
+const nights=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
+const bill=b=>b.total+(b.services||0);
+let db,me=null,tab="",found=null,mode="login",msg="",inv=null,ci=dstr(1),co=dstr(2),ty="Any",tt;
+
+function seed(){
+  const rooms=[];let id=1;
+  [["Standard",[101,102,103,112]],["Deluxe",[204,205,206,207]],["Executive Suite",[301,302,303]]].forEach(([t,ns])=>ns.forEach(n=>rooms.push({id:id++,no:n,type:t,price:TYPES[t],status:n==302?"Maintenance":n==301?"Occupied":"Available"})));
+  const users=[
+    {id:1,name:"Demo Guest",email:"guest@demo.com",pw:"guest123",role:"GUEST"},
+    {id:2,name:"Riya Reception",email:"reception@demo.com",pw:"staff123",role:"RECEPTIONIST"},
+    {id:3,name:"Mohan Manager",email:"manager@demo.com",pw:"staff123",role:"MANAGER"},
+    {id:4,name:"Admin",email:"admin@demo.com",pw:"admin123",role:"ADMIN"},
+    {id:5,name:"A. Khan",email:"khan@demo.com",pw:"guest123",role:"GUEST"},
+    {id:6,name:"R. Sharma",email:"sharma@demo.com",pw:"guest123",role:"GUEST"}];
+  const bookings=[
+    {id:1042,uid:6,room:5,ci:today(),co:dstr(2),total:8400,services:0,status:"Confirmed"},
+    {id:1043,uid:5,room:8,ci:dstr(-1),co:dstr(2),total:23400,services:0,status:"Checked-In"},
+    {id:1044,uid:1,room:4,ci:dstr(3),co:dstr(5),total:5000,services:0,status:"Confirmed"}];
+  return {users,rooms,bookings,audit:[],seq:1045,uid:7};
+}
+function load(){try{const s=localStorage.getItem(KEY);if(s)return JSON.parse(s)}catch(e){}return seed()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}}
+function toast(t){const e=$("#toast");e.textContent=t;e.className="show";clearTimeout(tt);tt=setTimeout(()=>e.className="",2800)}
+function log(a,e){db.audit.unshift({t:new Date().toLocaleString("en-IN"),u:me?me.name:"-",a,e})}
+const uname=id=>(db.users.find(u=>u.id===id)||{name:"?"}).name;
+const room=id=>db.rooms.find(r=>r.id===id);
+const overlap=(rid,a,b)=>db.bookings.some(x=>x.room===rid&&["Confirmed","Checked-In"].includes(x.status)&&x.ci<b&&x.co>a);
+
+/* ---------- Auth ---------- */
+function setMsg(m){msg=m;render()}
+function doLogin(){
+  const email=$("#em").value.trim().toLowerCase(),pw=$("#pw").value,portal=$("#portal").value;
+  const u=db.users.find(x=>x.email===email);
+  if(!u||u.pw!==pw)return setMsg("Invalid email or password.");
+  if((portal==="guest")!==(u.role==="GUEST"))return setMsg("This account cannot use the selected portal.");
+  me=u;tab=TABS[u.role][0];msg="";found=null;inv=null;log("LOGIN","user:"+u.id);save();render();
+}
+function doSignup(){
+  const name=$("#nm").value.trim(),email=$("#em").value.trim().toLowerCase(),pw=$("#pw").value;
+  if(!name||!email)return setMsg("Name and email are required.");
+  if(pw.length<8)return setMsg("Password must be at least 8 characters.");
+  if(db.users.some(u=>u.email===email))return setMsg("This account already exists.");
+  db.users.push({id:db.uid++,name,email,pw,role:"GUEST"});save();mode="login";setMsg("Signup successful. Please login.");
+}
+function logout(){me=null;msg="";render()}
+function go(t){tab=t;inv=null;render()}
+
+/* ---------- Rooms & bookings ---------- */
+function search(){
+  if(!ci||!co||co<=ci)return toast("Please select valid check-in and check-out dates.");
+  if(ci<today())return toast("Check-in cannot be in the past.");
+  found=db.rooms.filter(r=>r.status!=="Maintenance"&&(ty==="Any"||r.type===ty)&&!overlap(r.id,ci,co));
+  render();
+}
+function book(rid){
+  if(!me)return;
+  const n=nights(ci,co),r=room(rid);
+  if(n<1||ci<today())return toast("Invalid stay dates.");
+  if(!r||r.status==="Maintenance")return toast("Room is not available.");
+  if(overlap(rid,ci,co)){found=null;render();return toast("Room is already booked for these dates.")}
+  const b={id:db.seq++,uid:me.id,room:rid,ci,co,total:r.price*n,services:0,status:"Confirmed"};
+  db.bookings.push(b);log("BOOKING_CREATED","booking:"+b.id);save();
+  found=null;tab=me.role==="GUEST"?"My Bookings":"Bookings";render();
+  toast("Booking confirmed: "+code(b));
+}
+function cancelB(id){const b=db.bookings.find(x=>x.id===id);if(b&&b.status==="Confirmed"){b.status="Cancelled";log("BOOKING_CANCELLED","booking:"+id);save();render()}}
+function checkIn(id){const b=db.bookings.find(x=>x.id===id);if(!b||b.status!=="Confirmed")return;b.status="Checked-In";room(b.room).status="Occupied";log("CHECK_IN","booking:"+id);save();render()}
+function addSvc(id){const b=db.bookings.find(x=>x.id===id);if(!b)return;b.services=(b.services||0)+350;log("SERVICE_ORDER","booking:"+id);save();render();toast("Room service Rs. 350 added to bill.")}
+function checkOut(id){const b=db.bookings.find(x=>x.id===id);if(!b||b.status!=="Checked-In")return;b.status="Checked-Out";room(b.room).status="Cleaning";log("CHECK_OUT","booking:"+id);save();inv=id;render()}
+function setStatus(id,s){room(id).status=s;log("ROOM_STATUS_"+s.toUpperCase(),"room:"+id);save();render()}
+function resetDemo(){db=seed();save();me=null;render();toast("Demo data reset.")}
+
+/* ---------- Views ---------- */
+function auth(){
+  const su=mode==="signup";
+  return `<div class="auth"><div class="card"><h2>Welcome to Grand Stay</h2><p class="mu">${su?"Create a guest account":"Sign in to manage your stay"}</p>
+  ${su?'<input id="nm" placeholder="Full name">':'<select id="portal"><option value="guest">Guest</option><option value="staff">Staff</option></select>'}
+  <input type="email" id="em" placeholder="Email"><input type="password" id="pw" placeholder="Password">
+  <button onclick="${su?"doSignup()":"doLogin()"}">${su?"Sign Up":"Login"}</button>
+  <p class="err">${esc(msg)}</p>
+  <p>${su?'Already registered? <a onclick="mode=\'login\';msg=\'\';render()">Login</a>':'New guest? <a onclick="mode=\'signup\';msg=\'\';render()">Sign Up</a>'}</p></div>
+  <div class="card mu" style="font-size:13px"><b>Demo accounts</b><br>Guest: guest@demo.com / guest123<br>Staff portal: reception@demo.com / staff123<br>manager@demo.com / staff123<br>admin@demo.com / admin123<br><br>Demo version – data is saved only in your own browser. The full FastAPI + PostgreSQL code is in the project synopsis.</div></div>`;
+}
+function shell(){
+  return `<header><b>GRAND STAY HOTEL</b><span class="mu">${esc(me.name)} <i class="badge">${me.role}</i></span><button class="ghost sm" onclick="logout()">Logout</button></header>
+  <nav>${TABS[me.role].map(t=>`<button class="${t===tab?"on":""}" onclick="go('${t}')">${t}</button>`).join("")}</nav>
+  <main>${inv?invoice():""}${view()}<p class="mu" style="font-size:12px;margin-top:24px">Minor Project (BCA-508) – Hotel Management System · Afzal Ansari · IMS Noida · <a onclick="resetDemo()">Reset demo data</a></p></main>`;
+}
+function view(){
+  switch(tab){
+    case "Search Rooms":return vSearch();
+    case "My Bookings":case "Bookings":return vBookings();
+    case "Rooms":return vRooms();
+    case "Dashboard":return vDash();
+    case "Audit Logs":return vAudit();
+  }
+  return "";
+}
+function vSearch(){
+  const n=found?nights(ci,co):0;
+  return `<div class="card"><h2 style="margin-top:0">Find a room</h2><div class="row">
+  <label>Check-in<input type="date" min="${today()}" value="${ci}" onchange="ci=this.value"></label>
+  <label>Check-out<input type="date" value="${co}" onchange="co=this.value"></label>
+  <label>Room type<select onchange="ty=this.value">${["Any",...Object.keys(TYPES)].map(t=>`<option ${t===ty?"selected":""}>${t}</option>`).join("")}</select></label>
+  <button onclick="search()">Search</button></div></div>`+
+  (found===null?"":found.length?`<div class="grid">${found.map(r=>`<div class="card"><h3 style="margin:0">${r.type} – Room ${r.no}</h3><p class="mu" style="margin:4px 0">${inr(r.price)} / night · ${n} night(s)</p><p><b>${inr(r.price*n)}</b></p><button onclick="book(${r.id})">Book Now</button></div>`).join("")}</div>`:`<div class="card">No rooms available for the selected dates.</div>`);
+}
+function vBookings(){
+  const staff=me.role!=="GUEST",canAct=["RECEPTIONIST","ADMIN"].includes(me.role);
+  const list=db.bookings.filter(b=>staff||b.uid===me.id).slice().reverse();
+  if(!list.length)return `<div class="card">No bookings yet.</div>`;
+  return `<div class="card tw"><table><tr><th>Booking</th>${staff?"<th>Guest</th>":""}<th>Room</th><th>Stay</th><th>Amount</th><th>Status</th><th></th></tr>${list.map(b=>{
+    const r=room(b.room);let a="";
+    if(!staff&&b.status==="Confirmed")a=`<button class="sm ghost" onclick="cancelB(${b.id})">Cancel</button>`;
+    if(canAct&&b.status==="Confirmed")a=`<button class="sm" onclick="checkIn(${b.id})">Check-in</button><button class="sm ghost" onclick="cancelB(${b.id})">Cancel</button>`;
+    if(canAct&&b.status==="Checked-In")a=`<button class="sm ghost" onclick="addSvc(${b.id})">+ Service</button><button class="sm" onclick="checkOut(${b.id})">Check-out</button>`;
+    if(b.status==="Checked-Out")a=`<button class="sm ghost" onclick="inv=${b.id};render()">Invoice</button>`;
+    return `<tr><td>${code(b)}</td>${staff?`<td>${esc(uname(b.uid))}</td>`:""}<td>${r.type} ${r.no}</td><td>${b.ci} → ${b.co}</td><td>${inr(bill(b))}</td><td>${b.status}</td><td>${a}</td></tr>`}).join("")}</table></div>`;
+}
+function vRooms(){
+  const edit=["ADMIN","MANAGER","RECEPTIONIST"].includes(me.role);
+  return `<div class="card tw"><table><tr><th>Room</th><th>Type</th><th>Price / night</th><th>Status</th></tr>${db.rooms.map(r=>`<tr><td>${r.no}</td><td>${r.type}</td><td>${inr(r.price)}</td><td>${edit&&r.status!=="Occupied"?`<select style="width:auto" onchange="setStatus(${r.id},this.value)">${["Available","Cleaning","Maintenance"].map(s=>`<option ${s===r.status?"selected":""}>${s}</option>`).join("")}</select>`:r.status}</td></tr>`).join("")}</table></div>`;
+}
+function vDash(){
+  const total=db.rooms.length,occ=db.rooms.filter(r=>r.status==="Occupied").length;
+  const tdy=db.bookings.filter(b=>b.ci===today()&&b.status!=="Cancelled").length;
+  const rev=db.bookings.filter(b=>b.status==="Checked-Out").reduce((s,b)=>s+bill(b),0);
+  const st=[["Total Rooms",total],["Occupied",occ],["Available",total-occ],["Check-ins Today",tdy],["Revenue",inr(rev)]];
+  return `<div class="grid" style="margin:12px 0">${st.map(([t,v])=>`<div class="card stat"><h2>${v}</h2><p>${t}</p></div>`).join("")}</div><h3>Recent Bookings</h3>`+vBookings();
+}
+function vAudit(){
+  return `<div class="card tw"><table><tr><th>Time</th><th>User</th><th>Action</th><th>Entity</th></tr>${db.audit.slice(0,60).map(a=>`<tr><td>${esc(a.t)}</td><td>${esc(a.u)}</td><td>${a.a}</td><td>${a.e}</td></tr>`).join("")||'<tr><td colspan="4" class="mu">No actions recorded yet.</td></tr>'}</table></div>`;
+}
+function invoice(){
+  const b=db.bookings.find(x=>x.id===inv),r=room(b.room),n=nights(b.ci,b.co);
+  return `<div class="card inv"><h3>Invoice – ${code(b)}</h3><p class="mu">Guest: ${esc(uname(b.uid))} · Room ${r.type} ${r.no} · ${b.ci} → ${b.co}</p>
+  <table><tr><th>Item</th><th>Amount</th></tr><tr><td>Room charges (${n} night(s) × ${inr(r.price)})</td><td>${inr(b.total)}</td></tr><tr><td>Service charges</td><td>${inr(b.services||0)}</td></tr><tr><td><b>Total</b></td><td><b>${inr(bill(b))}</b></td></tr></table>
+  <p><button class="sm" onclick="window.print()">Print</button> <button class="sm ghost" onclick="inv=null;render()">Close</button></p></div>`;
+}
+function render(){$("#app").innerHTML=me?shell():auth()}
+db=load();render();
+</script>
+</body>
+</html>
